@@ -352,23 +352,40 @@ value. & No-stranding lemma and acceptance theorem.\\
 
 \begin{table}[t]
 \centering
-\caption{Settlement safety envelopes in Lerna.}
+\caption{Settlement safety envelopes in Lerna. Each row is a
+property; \textbf{L} marks properties enforced by the Lerna protocol,
+\textbf{H} marks properties inherited from the Hydra snapshot and
+contest discipline.}
 \label{tab:profile-boundary}
-\begin{tabular}{L{0.22\linewidth}L{0.33\linewidth}L{0.34\linewidth}}
+\begin{tabular}{L{0.30\linewidth}L{0.13\linewidth}L{0.13\linewidth}L{0.36\linewidth}}
 \toprule
-\textbf{Profile} & \textbf{Safety envelope} & \textbf{When to use it}\\
+\textbf{Safety property} & \textbf{Head-local} & \textbf{Claim-materialisation} & \textbf{When to use which profile}\\
 \midrule
-Head-local factory & Compact state remains inside the Head ledger and is safe
-only when the latest factory state is in signed snapshot evidence before close
-or can be used for contest. & Use when signed snapshot availability and watcher
-liveness are acceptable assumptions.\\
-Claim-materialisation & Compact state becomes a ledger-controlled claim object;
-settlement must satisfy scope, authorisation, conservation, receipts,
-continuation, and admission bounds. & Use when Head-local snapshot availability
-is too strong and explicit ledger settlement is required.\\
+Scope and supersession & L & L & Always.\\
+Exact value conservation & H & L & Claim-materialisation is required when
+Hydra snapshot semantics are insufficient to bound the dispute game.\\
+Authorisation & L & L & Always.\\
+Non-interference for partial settlement & L & L & Always, with a
+frame proof in either profile.\\
+Release-receipt nullifiers & H & L & Claim-materialisation is required
+when downstream verifiers (Interhead, Hydrozoa) need to consume
+receipts as portable evidence.\\
+No-stranding under partial batches & H & L & Claim-materialisation is
+required when the Head cannot guarantee that every selected output
+plus continuation is paid inside the contestation window.\\
 \bottomrule
 \end{tabular}
 \end{table}
+
+The two profiles are alternatives inside one theory, not stages in a
+delivery plan. The Head-local profile is the strict subset envelope:
+every property marked \textbf{H} depends on the Hydra snapshot and
+contest discipline rather than on a Lerna-enforced check at the
+ledger boundary. Properties marked \textbf{L} are provided by the
+Lerna protocol in both profiles; their proof for the Head-local
+profile is the conditional statement of \Cref{lem:head-local-safety},
+and their proof for the claim-materialisation profile is the
+five-lemma decomposition of \Cref{sec:acceptance}.
 
 \noindent
 \Cref{tab:profile-boundary,sec:layering} position these envelopes relative to
@@ -482,28 +499,33 @@ profile when Head-local checkpoint or contest evidence cannot be relied upon.\\
 \label{sec:compact-fanout}
 
 Hydra fanout is the final exposure point of a Head state. The Hydra
-documentation records practical constraints around Head finalisation: large or
-complex UTxO sets can exceed fanout capacity, and tokens minted but not burned
-inside an open Head can prevent finalisation~\cite{hydra-known}. These are not
-abstract inconveniences for factories. A naive virtual-channel factory that
-keeps every right as a separate Head UTxO can create fanout pressure exactly
-when the system is least able to negotiate new structure. A factory that mints
-control tokens internally and leaves them unresolved can create a finalisation
-hazard.
+documentation records practical substrate constraints around Head
+finalisation: large or complex UTxO sets can exceed fanout capacity,
+and tokens minted but not burned inside an open Head can prevent
+finalisation~\cite{hydra-known}. These constraints are properties of
+the Hydra substrate, not of Lerna; Lerna's role is to keep the
+factory representation small enough to stay within the substrate's
+fanout envelope and to make the transition from compact state to
+ordinary Head UTxOs explicit before fanout is relied upon.
 
-Compact factory state reduces that pressure during ordinary operation: the Head
-carries a small factory object rather than a fanout-sized collection of user
-outputs. Before the Head is closed, contested, fanned out, or rolled into
-another custody context, that compact state must be materialised: selected
-rights become ordinary outputs, release receipts advance, remaining rights are
-represented by one bounded continuation, and the value equation is checked
-exactly over lovelace and native assets. Compact state is acceptable only when
-the protocol specifies how it becomes non-compact again.
+A Lerna factory therefore carries a single compact object per
+factory identity during ordinary operation, rather than a
+fanout-sized collection of per-right Head UTxOs. Before the Head is
+closed, contested, fanned out, or rolled into another custody
+context, that compact state must be materialised: selected rights
+become ordinary outputs, release receipts advance, remaining rights
+are represented by one bounded continuation, and the bundle
+equation of \Cref{sec:conservation} is checked exactly over lovelace
+and native assets. Compact state is acceptable only when the
+protocol specifies how it becomes non-compact again.
 
-The token rule is equally strict. If Lerna uses factory, receipt, or control
-tokens inside a Head, those tokens must either be burned before finalisation or
-be represented as ordinary conserved assets in the materialised state. Compact
-factory accounting is not allowed to hide a minted-token finalisation hazard.
+The token rule, in turn, is a Lerna-level invariant: if Lerna uses
+factory, receipt, or control tokens inside a Head, those tokens must
+either be burned before finalisation or be represented as ordinary
+conserved assets in the materialised state. Compact factory
+accounting is not allowed to hide a minted-token finalisation hazard
+from the Hydra substrate. This invariant is checked as the T1 row of
+\Cref{app:review-matrix}.
 
 \subsection[Compatibility across host ledgers]{Compatibility with physical Heads, Interhead virtual Heads,\\and Hydrozoa-style ledgers}
 \label{sec:compatibility}
@@ -573,8 +595,9 @@ compatible ledger environment must provide the following abstract interface:
 
 \begin{description}[leftmargin=3.2cm,style=nextline]
 \item[Scoped identity.]
-A stable domain, network, Head, factory, and epoch namespace for every compact
-state and materialisation witness.
+A stable domain, network, Head, factory, epoch, and script credential
+namespace for every compact state and materialisation witness, in the
+shape of \Cref{def:scope}.
 
 \item[Authenticated state evidence.]
 A way to recognise the latest same-scope state, either as signed Head evidence
@@ -582,11 +605,23 @@ or as a ledger-visible claim datum and transition witness.
 
 \item[Ledger accounting.]
 Explicit outputs, values, native assets, validity intervals, and transaction
-budgets sufficient to check exact conservation and admission bounds.
+budgets sufficient to check the bundle equation of
+\Cref{sec:conservation} and the admission bounds of
+\Cref{sec:admission}.
 
 \item[Submission path.]
 At least one authorised path by which admissible materialisation, continuation,
 or final settlement can reach the host ledger within the relevant deadlines.
+
+\item[Observation surface.]
+A way for the outer settlement context (a Hydra fanout, an Interhead
+intermediary, a Hydrozoa rollout) to observe the latest accepted
+Lerna transition. For the claim-materialisation profile, the
+observation surface is the post-transition
+\(\mathsf{lastSettledRightId}\), the
+\(\mathsf{releaseReceiptRoot}\), and the
+\(\mathsf{stateCommitment}\); for the Head-local profile, it is the
+signed snapshot's embedded factory state.
 \end{description}
 
 The host interface is a contract between the thesis and its environment. If an
@@ -607,7 +642,13 @@ virtual participant may or may not be a Head participant.
 
 \item[Operator.]
 An application actor that can coordinate batching, submit transactions, or fund
-ordinary fees. The operator does not gain authority to redirect factory value.
+ordinary fees. The operator does not gain authority to redirect factory value;
+the operator is a transport role and does not appear in the
+settlement scope of \Cref{def:scope}. The role-separation claim is
+enforced by the authorisation policy:
+\(C.\mathsf{requiredSigners}\) does not include the operator, so
+the operator cannot author a transition or appear in any settlement
+output.
 
 \item[Watcher.]
 An actor that observes Head lifecycle events and Lerna evidence, and can cause
@@ -683,10 +724,16 @@ within the budget committed in the factory state or claim datum.
 A Lerna settlement scope is the tuple
 \[
   \Sigma=(\mathsf{domain},\mathsf{networkId},\mathsf{hydraHeadId},
-  \mathsf{factoryId},\mathsf{claimEpoch}).
+  \mathsf{factoryId},\mathsf{claimEpoch},\mathsf{scriptCredential}).
 \]
-Every latest-state header, transition, receipt, proof-availability commitment,
-and non-interference proof is interpreted only inside this scope.
+The \texttt{scriptCredential} is the payment credential (or, for native
+scripts, the script hash) of the address that locks the claim UTxO. The
+scope binds the claim to the script that enforces it, so two claim
+scripts under the same factory identity cannot share a settlement
+frontier. Every latest-state header, transition, receipt,
+proof-availability commitment, and non-interference proof is
+interpreted only inside this scope, and the redeemer must bind to the
+same $\Sigma$.
 \end{definition}
 
 Figure~\ref{fig:profiles} shows how the two settlement profiles share this
@@ -722,9 +769,12 @@ scope while relying on different enforcement envelopes.
 
 \end{tikzpicture}}
 \caption{The two settlement profiles are safety envelopes for the same compact
-factory state. Head-local settlement is lighter but depends on signed snapshot
-availability. Claim-materialisation is heavier but makes the repayment of
-compact rights explicit at the ledger boundary.}
+factory state. Head-local settlement is the strict subset envelope
+(\Cref{tab:profile-boundary}); properties inherited from the Hydra
+snapshot and contest discipline are marked \textbf{H} there.
+Claim-materialisation makes the repayment of compact rights explicit
+at the ledger boundary, so the \textbf{L} properties are Lerna-enforced
+in both profiles.}
 \label{fig:profiles}
 \end{figure}
 
@@ -744,44 +794,104 @@ F = (&\Sigma,\mathsf{latestStateNumber},\mathsf{rightsCommitment},
 \mathsf{settledRightFrontier},\mathsf{materialisationBudget}).
 \end{aligned}
 \]
-The rights commitment is a commitment to the ordered rights frame: each right's
-owner, value, application channel id, and release condition. The unresolved
-value is exact over lovelace and native assets. The frontier is the greatest
-canonical right prefix already materialised or released.
+The rights commitment is a Merkle root over the ordered rights frame
+\(R = (r_1, \ldots, r_n)\); each right record is the tuple
+\[
+   r_i = (\mathsf{rightId}_i,\mathsf{ownerPkHash}_i,\mathsf{value}_i,
+           \mathsf{channelId}_i,\mathsf{releaseCondition}_i).
+\]
+The frontier is a \emph{cut} in the canonical right order defined in
+\Cref{def:canonical-order}: it identifies the greatest right prefix
+already materialised or released. The unresolved value is exact over
+lovelace and native assets; the verifier checks conservation
+per-asset-type, not as a scalar sum (see \Cref{sec:conservation}).
+\end{definition}
+
+\begin{definition}[Canonical right order and \texttt{rightId}]
+\label{def:canonical-order}
+A right identifier \(\mathsf{rightId}\) is a 32-byte string
+\[
+   \mathsf{rightId} = \hash(\texttt{Lerna:FactoryState/v1:RightId},
+                            \Sigma, \mathsf{channelId}, \mathsf{localIndex}).
+\]
+The canonical right order on the rights frame is the byte-lexicographic
+order on \(\mathsf{rightId}\). The settled-right frontier
+\(\mathsf{lastSettledRightId}\) is a cut in this order: the next
+materialisation batch must consist of right records whose
+\(\mathsf{rightId}\) is strictly greater than the frontier value, and
+the verifier recomputes the batch's greatest \(\mathsf{rightId}\) from
+the right records and the redeemer to advance the frontier.
+\end{definition}
+
+\begin{definition}[Hash function and canonical encoding]
+\label{def:hash-encoding}
+The Lerna hash function is $\hash = \mathsf{Blake2b_{256}}$ with a
+256-bit digest. Domain separation is by ASCII-prefixed tag. State
+commitments, receipt roots, and non-interference roots are computed
+from the versioned canonical binary structure
+$\mathsf{LernaBinary/v1}$: length-prefixed fields, big-endian
+integers, and a fixed field order. A multi-asset bundle
+$\mathcal{B}$ of policy-asset pairs $(p,a) \mapsto q$ is encoded as
+the byte-concatenation, in $\mathsf{sortedKeys}(\mathcal{B})$ order,
+of the per-pair record
+\[
+   \small
+   \mathsf{len}(p) \,\|\, p \,\|\, \mathsf{len}(a) \,\|\, a \,\|\, \mathsf{be64}(q).
+\]
+The full prefix-tagged examples appear in the domain-separator
+table in \Cref{sec:state} (entries of shape
+\texttt{Lerna:ClaimUTxO/v1:*} and
+\texttt{Lerna:FactoryState/v1:*}).
 \end{definition}
 
 \begin{definition}[Head snapshot embedding]
 \label{def:head-snapshot-embedding}
 A Head-local factory state is embedded when a Hydra snapshot contains one or
-more Head UTxOs whose datum and value commit to \(F\). A newer embedded factory
-state supersedes an older one only if it has the same settlement scope and a
-strictly greater latest-state number. A materialised embedding replaces the
-compact factory UTxO set by ordinary Head UTxOs for selected rights plus, if
-needed, one compact continuation whose frontier and unresolved value are
-advanced deterministically.
+more Head UTxOs whose datum and value commit to \(F\). The Head UTxO
+value equals \(F.\mathsf{unresolvedValue}\) so that a Head UTxO count
+of the snapshot is sufficient to recover the factory's outstanding
+claim. A newer embedded factory state supersedes an older one only if
+it has the same settlement scope and a strictly greater
+\(\mathsf{latestStateNumber}\). An embedded factory state is
+\emph{current} for a Head snapshot only if the snapshot also embeds an
+authenticated witness that no same-scope state with a strictly greater
+\(\mathsf{latestStateNumber}\) has been signed. A snapshot that omits
+this witness embeds a \emph{stale} factory state and is treated as such
+by the safety argument of \Cref{lem:head-local-safety}. A materialised
+embedding replaces the compact factory UTxO set by ordinary Head UTxOs
+for selected rights plus, if needed, one compact continuation whose
+frontier and unresolved value are advanced deterministically.
 \end{definition}
 
 \begin{lemma}[Head-local release safety]
 \label{lem:head-local-safety}
 Assume Hydra contestability, signed-snapshot availability, and bounded
-materialisation. If the closed or successfully contested Head snapshot embeds
-the greatest signed Lerna factory state \(F\), then deterministic
-materialisation of \(F\) cannot release more value than \(F.\mathsf{unresolvedValue}\),
-cannot release a right at or below \(F.\mathsf{settledRightFrontier}\), and cannot
-change rights outside the authorised non-interference frame.
+materialisation. If the closed or successfully contested Head snapshot
+embeds the \emph{current} same-scope Lerna factory state \(F\) in the
+sense of \Cref{def:head-snapshot-embedding}, then deterministic
+materialisation of \(F\) satisfies the \textbf{L}-marked properties of
+\Cref{tab:profile-boundary} (scope and supersession, authorisation,
+non-interference for partial settlement) and inherits the
+\textbf{H}-marked properties (exact value conservation, release-receipt
+nullifiers, no-stranding) from the Hydra snapshot and contest
+discipline, contingent on a Head UTxO count that recovers
+\(F.\mathsf{unresolvedValue}\) and on a watcher who can contest a stale
+close.
 \end{lemma}
 
 \begin{proof}
-The signed Hydra snapshot selects the enforceable Head UTxO set. Scope binding
-prevents replay of a factory state across domains, networks, Heads, factories,
-or settlement epochs. Strict latest-state supersession selects one factory
-state among same-scope candidates. Canonical frontier advancement excludes
-already-released rights. Exact value conservation requires selected outputs
-plus any compact continuation to equal \(F.\mathsf{unresolvedValue}\). The
-non-interference frame restricts reduced-signature materialisation to signed
-owners and preserves the untouched rights commitment. The lemma is conditional:
-if the greatest signed factory state is not available for close or contest, the
-Head-local profile does not provide this safety envelope.
+The signed Hydra snapshot selects the enforceable Head UTxO set. Scope
+binding, including \(\mathsf{scriptCredential}\), prevents replay of a
+factory state across any scope field. Strict latest-state supersession
+selects one factory state among same-scope candidates. Canonical
+frontier advancement excludes already-released rights. The
+non-interference frame restricts reduced-signature materialisation to
+signed owners and preserves the untouched rights commitment. The
+\textbf{H}-marked properties depend on the Hydra snapshot discipline
+plus the Head UTxO value equalling \(F.\mathsf{unresolvedValue}\); they
+are not Lerna-enforced. The lemma is conditional: if the current
+factory state is not available for close or contest, the Head-local
+profile does not provide the \textbf{H}-marked properties.
 \end{proof}
 
 The claim-materialisation profile uses the following domain separators:
@@ -791,42 +901,68 @@ The claim-materialisation profile uses the following domain separators:
 \toprule
 \textbf{Domain} & \textbf{Purpose}\\
 \midrule
-\texttt{Lerna:ClaimUTxO:LatestStateHeader} & latest-state and transition binding\\
-\texttt{Lerna:ClaimUTxO:ReleaseReceipt} & release receipt nullifiers\\
-\texttt{Lerna:ClaimUTxO:ProofAvailability} & proof witness package binding\\
-\texttt{Lerna:ClaimUTxO:NonInterferenceProof} & reduced-signature frame proof\\
+\texttt{Lerna:ClaimUTxO/v1:LatestStateHeader} & latest-state and transition binding\\
+\texttt{Lerna:ClaimUTxO/v1:ReleaseReceipt} & release receipt nullifiers\\
+\texttt{Lerna:ClaimUTxO/v1:ProofAvailability} & proof witness package binding\\
+\texttt{Lerna:ClaimUTxO/v1:NonInterferenceProof} & reduced-signature frame proof\\
 \bottomrule
 \end{tabular}
 \end{center}
 
+The \texttt{/v1} suffix is the protocol ABI version, fixed for the
+commit whose hash is the canonical source pointer; the encoding for
+\texttt{Lerna:ClaimUTxO/v1:*} is the canonical binary of
+\Cref{def:hash-encoding}.
+
 \begin{definition}[Claim datum]
 \label{def:claim-datum}
-A claim datum \(C\) is the ledger representation of compact factory rights in
-the claim-materialisation profile. It contains:
+A claim datum \(C\) is the ledger representation of compact factory
+rights in the claim-materialisation profile. Its fields are
+partitioned into the following groups:
+\begin{itemize}[leftmargin=1.4cm,itemsep=2pt,topsep=2pt]
+\item the settlement scope \(\Sigma\) of \Cref{def:scope}, with
+\(\Sigma.\mathsf{scriptCredential}\) binding the claim to the
+enforcing script;
+\item the latest-state, commitment, and receipt fields
+\(\mathsf{latestStateNumber}\), \(\mathsf{stateCommitment}\),
+\(\mathsf{releaseReceiptRoot}\),
+\(\mathsf{nonInterferenceRoot}\), and \(\mathsf{authorisationMode}\);
+\item the value and authorisation fields
+\(\mathsf{unresolvedLovelace}\), \(\mathsf{unresolvedAssets}\),
+\(\mathsf{minAdaFloor}\), and \(\mathsf{requiredSigners}\);
+\item the frontier and admission fields \(\mathsf{settledRightCount}\),
+\(\mathsf{lastSettledRightId}\), \(\mathsf{maxOutputCount}\),
+\(\mathsf{maxProofSizeBytes}\), \(\mathsf{maxExecutionMemory}\), and
+\(\mathsf{maxExecutionSteps}\);
+\item the materialisation budget pair
+\((\mathsf{materialisationBudgetSpent},
+   \mathsf{materialisationBudgetTotal})\) of \Cref{sec:continuation};
+\item the proof-availability fields \(\mathsf{proofAvailabilityMode}\)
+and \(\mathsf{proofWitnessRoot}\).
+\end{itemize}
+The state commitment is recomputed from the versioned canonical binary
+of \Cref{def:hash-encoding}, not accepted as an independent assertion.
+The materialisation budget is the pair $(\mathit{bs}, \mathit{bt})$.
+A transition is admitted only if the budget consumed by this batch
+(output count, proof size, execution units) is at most
 \[
-\begin{aligned}
-C = (&\mathsf{factoryId},\mathsf{hydraHeadId},\mathsf{claimEpoch},
-\mathsf{networkId},\mathsf{domain},\mathsf{latestStateNumber},\\
-&\mathsf{stateCommitment},\mathsf{releaseReceiptRoot},
-\mathsf{nonInterferenceRoot},\mathsf{authorisationMode},\\
-&\mathsf{unresolvedLovelace},\mathsf{unresolvedAssets},
-\mathsf{minAdaFloor},\mathsf{requiredSigners},\\
-&\mathsf{settledRightCount},\mathsf{lastSettledRightId},
-\mathsf{maxOutputCount},\mathsf{maxProofSizeBytes},\\
-&\mathsf{maxExecutionMemory},\mathsf{maxExecutionSteps},
-\mathsf{proofAvailabilityMode},\mathsf{proofWitnessRoot}).
-\end{aligned}
+   \mathit{bt} - \mathit{bs}.
 \]
-The state commitment is recomputed from length-prefixed canonical fields, not
-accepted as an independent assertion.
+The continuation must then carry $\mathit{bs}$ advanced by the
+consumed budget of this batch.
 \end{definition}
 
-The claim value is:
+The claim value is the multi-asset bundle
 \[
-  \Value(C)=
-  \mathsf{lovelace}(C.\mathsf{unresolvedLovelace})
-  + C.\mathsf{unresolvedAssets}.
+   \Value(C) = \mathcal{B}(C.\mathsf{unresolvedLovelace},
+                           C.\mathsf{unresolvedAssets}),
 \]
+i.e. the map
+\(\{(\emptyset, \emptyset) \mapsto C.\mathsf{unresolvedLovelace}\}
+  \cup
+  \{(p, a) \mapsto q \,:\, (p, a, q) \in C.\mathsf{unresolvedAssets}\}\).
+Conservation is the bundle equation of \Cref{sec:conservation}, not a
+scalar sum.
 
 The Head-local profile uses the same conceptual fields, but their enforcement
 comes from the Head snapshot discipline and the authorised
@@ -844,7 +980,9 @@ checkpointed inside a Head, or must be materialised through a claim object.
 
 \begin{table}[t]
 \centering
-\caption{Lerna state-machine view.}
+\caption{Lerna state-machine view. The state set covers the
+compact-to-claim-to-finalisation path; transition rejection is a
+discipline over admissible transitions, not a state.}
 \label{tab:state-machine}
 \begin{tabular}{L{0.22\linewidth}L{0.34\linewidth}L{0.33\linewidth}}
 \toprule
@@ -863,14 +1001,22 @@ transition under \Cref{sec:transition}.\\
 Partial materialisation & A selected canonical batch has been paid and one
 continuation claim remains. & Repeat claim-materialisation with the advanced
 frontier and preserved scope.\\
-Final acceptance & No unresolved lovelace or native assets remain. & Stop; the
-profile has no continuing claim object.\\
-Rejected transition & Scope, supersession, authorisation, conservation,
-receipt, continuation, or bounds fail. & No profile acceptance; a valid actor
-must supply different evidence or a different batch.\\
+Final acceptance & No unresolved lovelace or native assets remain. & Terminal:
+the profile has no continuing claim object and no further transition
+is admissible.\\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\paragraph{Transition rejection.}
+A transition that fails any of the admission checks of
+\Cref{sec:admission} (scope, supersession, output count, min-ADA,
+proof or execution budget, frontier ordering) or any of the
+transition rules of \Cref{sec:transition} (authorisation,
+conservation, release receipts, continuation, or admission bounds)
+is rejected: the input claim UTxO is not spent, the state stays
+where it was, and a valid actor must supply a different redeemer,
+batch, or evidence for the transition to be admissible.
 
 \Cref{tab:state-machine} gives the operational reading of
 \Cref{def:factory-state,def:head-snapshot-embedding,def:claim-datum}. The
@@ -904,7 +1050,8 @@ claim-materialisation view of the same transition.
     at (5.25,1.1) {\textbf{Accepted products}\\ selected outputs\\ release receipts\\ optional continuation \(C'\)};
 
   \node[lernaTiny, text=LernaInk, align=center] at (0,2.85)
-    {\(\Value(C)=\sum O+\Value(C')\)\\ \(f' > f\), scope unchanged};
+    {\(\mathcal{B}(C) \equiv \mathcal{B}(M) \uplus \mathcal{B}(C')\)\\
+     frontier advances, scope unchanged};
 
   \node[lernaRedBox, minimum width=7.0cm, minimum height=0.9cm] (reject)
     at (0,-0.9) {\textbf{Rejected if}\\ stale state, wrong scope, over-release, bad frame};
@@ -939,24 +1086,43 @@ canonical settled-right order.
 \subsection{Authorisation}
 \label{sec:authorisation}
 
-Lerna specifies two authorisation modes. In full authorisation, the settlement
-evidence must contain exactly the datum-bound signer set. In reduced-signature
-mode, the authorised signers must be an exact proper subset and the
-non-interference witness must show that all materialised outputs belong to
-signed owners and that the untouched frame is preserved. Without this frame
-proof, a partial settlement could include an output for an unsigned owner.
+Lerna specifies two authorisation modes. In full authorisation, the
+settlement evidence must contain signatures from exactly the
+datum-bound signer set \(C.\mathsf{requiredSigners}\). In
+reduced-signature mode, the authorised signers
+\(S \subset C.\mathsf{requiredSigners}\) are a proper subset of the
+datum-bound set, and \(S\) equals the set of witnesses whose signatures
+appear in the redeemer. The non-interference witness then asserts
+that every materialised right \(r_i\) in this batch has an owner
+\(\mathsf{ownerPkHash}_i \in S\), and that the post-transition
+\(\mathsf{rightsCommitment}\) equals the pre-transition one outside the
+touched right records. The verifier recomputes the touched set
+\(\{(p, a) : \mathsf{rightId}_i = \ldots\}\) from the redeemer and
+the rights frame, and rejects the transition if any selected right's
+owner is not in \(S\) or any untouched right's record has changed.
+Without this frame proof, a partial settlement could include an
+output for an unsigned owner or mutate an untouched right.
 
 \subsection{Conservation}
 \label{sec:conservation}
 
-Let \(M\) be the value materialised by the selected settlement outputs and
-\(Remainder\) be the value recorded in the continuation claim, or zero for a
-final settlement. The transition relation requires:
+Conservation is checked per-asset-type, not as a scalar sum. Let
+\(\mathcal{B}(X)\) denote the multi-asset bundle of an output or
+continuation: a map from \((\mathsf{policyId}, \mathsf{assetName})\)
+pairs to non-negative integer quantities, with
+\(\mathsf{ada} = (\emptyset, \emptyset) \mapsto q\) representing
+\(q\) lovelace. The transition relation requires the bundle equation
 \[
-  \Value(C) = M + Remainder.
+   \mathcal{B}(C) \;\equiv\; \mathcal{B}(M) \;\uplus\; \mathcal{B}(C'),
 \]
-This equality is exact over lovelace and native assets. Native-asset treatment
-is therefore part of the protocol invariant, not an optional textual extension.
+where \(M\) is the multiset of selected settlement outputs and
+\(C'\) is the optional continuation claim. The \(\uplus\) operator is
+a per-asset-type sum; equality is checked key-wise over the union of
+keys, with the convention that an absent key has quantity zero. Final
+settlement is the case \(C' = \bot\); the relation collapses to
+\(\mathcal{B}(C) \equiv \mathcal{B}(M)\). This is exact over lovelace
+and native assets. Native-asset treatment is therefore part of the
+protocol invariant, not an optional textual extension.
 
 \subsection{Release Receipts}
 \label{sec:release-receipts}
@@ -964,13 +1130,24 @@ is therefore part of the protocol invariant, not an optional textual extension.
 For each materialised right \(r_i\) and selected output \(o_i\), Lerna emits a
 deterministic receipt:
 \[
-\Receipt_i=\hash(\texttt{Lerna:ClaimUTxO:ReleaseReceipt},
+\Receipt_i=\hash(\texttt{Lerna:ClaimUTxO/v1:ReleaseReceipt},
   \Sigma, r_i.\mathsf{rightId}, \mathsf{desc}(o_i), i).
 \]
-The transition advances the receipt root from the previous root to a new root
-covering the settled batch. A later settlement cannot materialise the same
-right prefix again because the canonical frontier and receipt root must both
-advance.
+The receipt is batch-position-bound: the index \(i\) is the position of
+\(r_i\) in this materialisation batch, so two different batches
+materialising the same right at different positions produce different
+receipts. The replay nullifier is the frontier
+\(C.\mathsf{lastSettledRightId}\) together with the receipt root; the
+batch-position dependence makes receipts non-portable across batches,
+which a downstream verifier should not rely on for cross-batch
+auditability. The receipts themselves are witness data attached to the
+transition's redeemer, available to the verifier under
+\Cref{asm:proof-availability}; the datum carries only the Merkle root
+\(\mathsf{releaseReceiptRoot}\) over the batch's receipts, not the
+receipt bodies. The transition advances the receipt root from the
+previous root to a new root covering the settled batch; a
+receipt-root advancement without the corresponding receipt witnesses
+is rejected at admission.
 
 \subsection{Continuation}
 \label{sec:continuation}
@@ -978,10 +1155,26 @@ advance.
 If unresolved value remains, exactly one continuing output must return to the
 claim address with continuing state \(C'\). That state must preserve the
 scope, signer policy, non-interference root, materialisation budget, proof
-availability mode, and proof witness root, while advancing the latest-state
-number, receipt root, settled-right count, last settled right id, unresolved
-value, and state commitment. If no unresolved value remains, there must be no
-continuing claim output.
+availability mode, and proof witness root, while advancing the
+latest-state number, receipt root, settled-right count, last settled
+right id, unresolved value, state commitment, and
+\(\mathsf{materialisationBudgetSpent}\). The
+\(\mathsf{materialisationBudgetSpent}\) in \(C'\) must equal
+\(C.\mathsf{materialisationBudgetSpent}\) plus the budget consumed by
+this batch (output count, proof size, execution units); the verifier
+recomputes this consumption from the redeemer. If no unresolved value
+remains, there must be no continuing claim output.
+
+\paragraph{Continuation min-ADA safety.}
+A continuation output is itself a claim UTxO with a datum. The
+verifier must check
+\(\Value(C').\mathsf{lovelace} \ge
+   \mathsf{minAdaForDatum}(C'.\mathsf{datumSize})\),
+i.e. the continuation carries enough lovelace to satisfy its own
+min-ADA under the host's min-ADA policy. The selected-output
+\(\mathsf{minAdaFloor}\) check is necessary but not sufficient; a
+budget that exhausts the lovelace available for the continuation
+must be rejected at admission.
 
 \section{Ledger Enforcement}
 \label{sec:enforcement}
@@ -1009,8 +1202,8 @@ Receipt progress & Recompute the expected release-receipt root and require it
 to advance.\\
 Authorisation & Check exact full signers or exact reduced-signature
 non-interference signers.\\
-Conservation & Require input claim value to equal selected outputs plus
-continuation value across lovelace and native assets.\\
+Conservation & Require the input claim bundle to equal the per-asset-type
+sum of selected outputs plus the continuation bundle.\\
 Output descriptors & Bind selected output indices, payment key hashes,
 lovelace, and asset bundles to the redeemer descriptors.\\
 Admission bounds & Enforce positive numeric bounds, output-count bounds,
@@ -1044,15 +1237,21 @@ the current and next commitments are recomputed from canonical fields.
 
 \begin{lemma}[Conservation and bounded continuation]
 \label{lem:conservation-continuation}
-Every accepted claim-materialisation transition conserves the claim input value
-exactly across selected outputs and, if present, the unique continuation claim.
+Every accepted claim-materialisation transition satisfies the bundle
+equation \(\mathcal{B}(C) \equiv \mathcal{B}(M) \uplus \mathcal{B}(C')\)
+exactly across lovelace and native assets, with \(M\) the selected
+outputs and \(C'\) the unique continuation claim or \(\bot\) for
+final settlement.
 \end{lemma}
 
 \begin{proof}
-Ledger enforcement compares the input claim value with the sum of selected
-settlement outputs plus continuation value. The equality is over lovelace and
-native assets. Admission checks bound the number of selected outputs, proof
-size, execution units, and min-ADA floor.
+Ledger enforcement compares the input claim bundle with the
+per-asset-type sum of selected settlement outputs and the continuation
+bundle. The equality is over lovelace and every native-asset
+\((\mathsf{policyId}, \mathsf{assetName})\) pair. Admission checks
+bound the number of selected outputs, proof size, execution units,
+the selected-output min-ADA floor, and the continuation min-ADA
+safety rule of \Cref{sec:continuation}.
 \end{proof}
 
 \begin{lemma}[Receipt frontier]
@@ -1092,40 +1291,23 @@ unresolved value.
 \end{lemma}
 
 \begin{proof}
-\Cref{lem:conservation-continuation} gives exact value conservation and requires
-the continuing value to equal the input claim value minus selected outputs.
-\Cref{sec:continuation} requires exactly one continuation when unresolved value
-remains and no continuation when it does not. Scope preservation and monotone
-frontier advancement prevent the remaining value from being represented under a
-different claim identity or a regressed batch boundary.
+\Cref{lem:conservation-continuation} gives the bundle equation
+\(\mathcal{B}(C) \equiv \mathcal{B}(M) \uplus \mathcal{B}(C')\), so
+the continuation bundle equals the per-asset-type difference between
+the input claim bundle and the selected outputs.
+\Cref{sec:continuation} requires exactly one continuation when
+unresolved value remains and no continuation when it does not. Scope
+preservation and monotone frontier advancement prevent the remaining
+value from being represented under a different claim identity or a
+regressed batch boundary.
 \end{proof}
 
 \begin{theorem}[Claim-materialisation safety theorem]
 \label{thm:claim-materialisation-safety}
-For any accepted claim-materialisation settlement, if the ledger validates the
-claim spend and the supplied evidence satisfies the transition obligations
-below, then the settlement:
-\begin{enumerate}[leftmargin=1.2cm]
-\item spends the script-controlled claim UTxO under the claim admissibility
-rule;
-\item binds latest-state evidence to one domain, network id, Head id, factory
-id, and claim epoch;
-\item strictly supersedes the previous latest-state number;
-\item preserves recomputable datum, transition, and continuation commitments;
-\item uses exact full authorisation or reduced-signature non-interference;
-\item conserves lovelace and native assets across selected outputs and
-continuation state;
-\item emits deterministic release receipts and advances the settled-right
-frontier;
-\item leaves no unresolved value stranded outside selected outputs or a
-same-scope continuation;
-\item respects committed output-count, proof-size, execution-unit, and min-ADA
-bounds;
-\item binds proof availability before materialisation;
-\item accepts only evidence that is bound to the same scope, value equation,
-transition, and selected outputs; and
-\item reaches profile acceptance only when no unresolved claim value remains.
-\end{enumerate}
+For any accepted claim-materialisation settlement, if the ledger
+validates the claim spend and the supplied evidence satisfies the
+acceptance obligations of \Cref{tab:acceptance-obligations}, the
+settlement satisfies each row of that table.
 \end{theorem}
 
 This is a conditional acceptance theorem for the claim-materialisation profile,
@@ -1136,6 +1318,7 @@ hold, and the materialised batch remains within the committed budget of
 
 \begin{longtable}{L{0.38\linewidth}L{0.52\linewidth}}
 \caption{Acceptance obligations for \Cref{thm:claim-materialisation-safety}.}
+\label{tab:acceptance-obligations}
 \\
 \toprule
 \textbf{Obligation} & \textbf{Meaning}\\
@@ -1297,28 +1480,59 @@ claim-materialisation profile.
 \subsection{Open Questions}
 \label{sec:open-questions}
 
-\begin{description}[leftmargin=3.4cm,style=nextline]
-\item[Head-local formalisation.]
-Can the Head-local profile be given a transition relation and liveness theorem
-with the same precision as the claim-materialisation profile?
+The following items are not research questions in the same sense as the
+thesis. They are either research-architecture extensions to this thesis
+or production protocol-specification requirements that this thesis
+does not satisfy on its own. The two lists are kept separate so that a
+reader can tell at a glance which is which.
 
-\item[Proof availability.]
-Which storage and retrieval mechanism should make proof bodies available before
-materialisation deadlines, and how should non-availability be surfaced to
-watchers?
+\subsubsection*{Research-architecture extensions}
+\begin{description}[leftmargin=3.4cm,style=nextline]
+\item[Head-local transition relation.]
+A Lerna-side transition relation for the Head-local profile, with a
+liveness theorem of the same precision as the claim-materialisation
+profile's \Cref{thm:claim-materialisation-safety}. The current
+Head-local safety argument is conditional on
+\Cref{asm:head-local-checkpoint} and borrows the
+\textbf{H}-marked properties of \Cref{tab:profile-boundary} from the
+Hydra snapshot and contest discipline.
 
 \item[Capacity envelopes.]
-What are the practical output-count, proof-size, execution-cost, and min-ADA
-envelopes for representative factory sizes on the intended host ledger?
+Measured output-count, proof-size, execution-cost, and min-ADA
+envelopes for representative factory sizes on the intended host
+ledger.
+\end{description}
 
-\item[Application semantics.]
-Which application-level rights can safely be represented by the factory-local
-non-interference frame without adding an application-specific proof system?
+\subsubsection*{Production protocol-specification requirements beyond this thesis}
+The following are required for a deployable Lerna but are not part of
+this thesis. Each is named as a requirement rather than posed as a
+question, with the reason it is required.
 
-\item[Cross-Head composition.]
-When an Interhead or Hydrozoa-style host changes the outer settlement context,
-what extra binding is needed so Lerna's inner receipts and frontiers remain
-unambiguous?
+\begin{description}[leftmargin=3.4cm,style=nextline]
+\item[Proof-availability storage and retrieval.]
+Required because the verifier cannot recompute commitments without
+proof bodies, and the protocol cannot force offline storage to act.
+A production protocol specification must name a storage layer, a
+retrieval path, and a watcher-side failure surface for missing
+proofs.
+
+\item[Application-semantics proof system.]
+Required because the factory-local non-interference frame is sound
+only for the rights records of \Cref{def:factory-state}. An
+application whose right record carries mutable application state
+needs a separate proof system for that state, since the Lerna
+non-interference witness does not cover it.
+
+\item[Cross-Head composition binding.]
+Required because the Inner-Outing-Out of
+\Cref{sec:below-interhead,sec:inner-rollout} assumes an outer
+settlement context change that the Lerna receipts and frontier
+alone do not bind. A production protocol specification must name
+how the outer context observes the post-transition
+\(\mathsf{lastSettledRightId}\) and the \(\mathsf{releaseReceiptRoot}\)
+so that two representations of the same factoryId (Head-local
+and claim-materialisation) cannot double-pay, per the X1 review
+matrix row.
 \end{description}
 
 \section{Conclusion}
@@ -1353,8 +1567,9 @@ instantiation.
 \textbf{ID} & \textbf{Invariant} & \textbf{Positive case} & \textbf{Rejection case}\\
 \midrule
 \endhead
-S1 & Settlement scope is unique & Domain, network, Head, factory, and epoch all
-match \Cref{def:scope} & Transition replays evidence across any scope field\\
+S1 & Settlement scope is unique & Domain, network, Head, factory, epoch, and
+script credential all match \Cref{def:scope} & Transition replays evidence across
+any scope field, or two claim scripts share a frontier\\
 S2 & Latest state strictly supersedes & Same-scope state number advances under
 \Cref{lem:scope-supersession} & Same-number or lower-number transition is
 accepted\\
@@ -1382,6 +1597,18 @@ proof bodies without an assumption or fallback\\
 L1 & Liveness assumptions are visible & Watcher/operator deadlines are stated
 where the protocol cannot force action & The paper implies offline actors can be
 made to submit evidence\\
+O1 & Operator cannot redirect factory value & Operator submits admissible
+materialisation but the operator is not in \(C.\mathsf{requiredSigners}\)
+and does not appear in the settled outputs & An operator-only transaction
+moves factory value to an operator-controlled address\\
+T1 & Token discipline at materialisation & Factory, receipt, and control
+tokens internal to the Head are burned before finalisation or represented
+as ordinary conserved assets in the materialised state & A materialised
+settlement leaves minted control tokens unresolved\\
+X1 & Cross-profile factory identity is exclusive & A factoryId is represented
+in exactly one profile at a time, or in both profiles under a
+cross-profile binding that names the other representation & A factoryId
+is settled twice, once via Head-local and once via claim-materialisation\\
 \bottomrule
 \end{longtable}
 
